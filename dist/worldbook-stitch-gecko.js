@@ -435,7 +435,7 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
     return await getLegacyWorldInfoNames();
   }
 
-  async function refreshWorldNames() {
+  async function refreshWorldNames({ preferChatBook = false } = {}) {
     context = getContext();
     if (!context?.loadWorldInfo || !context?.saveWorldInfo) {
       throw new Error('当前酒馆没有提供世界书读写接口');
@@ -447,13 +447,15 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
       names = await getWorldInfoNamesCompatible();
       state.worldNames = [...(names || [])].map(String);
     }
-    if (!state.bottom.name || !state.worldNames.includes(state.bottom.name)) {
+    const chatBook = preferChatBook ? await currentChatWorldbook() : '';
+    if (chatBook) {
+      state.bottom.name = chatBook;
+    } else if (!state.bottom.name || !state.worldNames.includes(state.bottom.name)) {
       state.bottom.name = state.worldNames[0] || '';
     }
     if (!state.top.name || !state.worldNames.includes(state.top.name)) {
       state.top.name = state.worldNames.find(name => name !== state.bottom.name) || state.worldNames[0] || '';
     }
-    refreshCharacterWorldBindings();
   }
 
   function helperFunction(name) {
@@ -468,6 +470,50 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
 
   function normalizeWorldBindingName(value) {
     return String(value ?? '').normalize('NFC').trim().toLocaleLowerCase();
+  }
+
+  function installedChatBook(binding) {
+    if (!binding) return '';
+    if (state.worldNames.includes(binding)) return binding;
+    const normalized = normalizeWorldBindingName(binding);
+    if (!normalized) return '';
+    const matches = state.worldNames.filter(name => normalizeWorldBindingName(name) === normalized);
+    return matches.length === 1 ? matches[0] : '';
+  }
+
+  function chatCharacter(ctx) {
+    const group = ctx?.groupId ?? ctx?.group_id;
+    if (group != null && group !== '' && group !== false) return null;
+    const id = ctx?.characterId ?? ctx?.this_chid;
+    return id == null || id === '' ? null : ctx.characters?.[id];
+  }
+
+  async function currentChatWorldbook() {
+    const ctx = getContext();
+    const character = chatCharacter(ctx);
+    if (!character || !state.worldNames.length) return '';
+    const primary = card => installedChatBook(card?.data?.extensions?.world);
+    const cached = primary(character);
+    if (cached) return cached;
+
+    // Resolve this card by chat identity, since different avatars can have the same display name.
+    const sameCard = card => card === character || (character.avatar && card?.avatar === character.avatar);
+    if (character.shallow && ctx.unshallowCharacter) {
+      try { await ctx.unshallowCharacter(ctx.characterId ?? ctx.this_chid); } catch { /* Try the binding API below. */ }
+      const active = chatCharacter(getContext());
+      if (!sameCard(active)) return '';
+      const name = primary(active);
+      if (name) return name;
+    }
+    try {
+      const linked = await helperFunction('getCharWorldbookNames')?.('current');
+      if (!linked || !sameCard(chatCharacter(getContext()))) return '';
+      for (const name of [linked.primary, ...(linked.additional || [])]) {
+        const installed = installedChatBook(name);
+        if (installed) return installed;
+      }
+    } catch { /* Older hosts can still open the last selected book. */ }
+    return '';
   }
 
   function refreshCharacterWorldBindings() {
@@ -1249,7 +1295,7 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
     </div>`;
   }
 
-  function openTextEditor({ host, title, original, sourceField, themeNodes, ariaLabel, onSave, searchable = false }) {
+  function openTextEditor({ host, title, original, sourceField, themeNodes, ariaLabel, onSave, searchable = false, sections }) {
     if (!host || !sourceField) return;
     installStyle();
     host.querySelector('.pmm-wb-editor-overlay')?.remove();
@@ -1295,7 +1341,7 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
     const replaceAll = overlay.querySelector('[data-wb-editor-replace-all]');
     const editorBody = overlay.querySelector('.pmm-wb-editor-body');
     const searchPreview = overlay.querySelector('.pmm-wb-editor-search-preview');
-    const undoStack = [];
+    let undoStack = [];
     let previousValue = text;
     let lastInputAt = 0;
     let editorSearchOpen = false;
@@ -1378,10 +1424,33 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
       return true;
     };
     const closeEditor = () => overlay.remove();
+    const values = sections?.map(section => String(section.value ?? ''));
+    let active = 0;
+    if (sections?.length) {
+      const histories = sections.map(() => []);
+      undoStack = histories[0];
+      const select = DOC.createElement('select');
+      select.setAttribute('aria-label', '人设字段');
+      sections.forEach(({label}, i) => select.add(new TOP.Option(label, String(i))));
+      overlay.querySelector('header strong').append(select);
+      textarea.setAttribute('aria-label', sections[0].label);
+      select.onchange = () => {
+        values[active] = textarea.value;
+        active = select.selectedIndex;
+        textarea.value = previousValue = values[active];
+        textarea.setAttribute('aria-label', sections[active].label);
+        undoStack = histories[active];
+        lastInputAt = editorSearchIndex = textarea.scrollTop = 0;
+        syncEditorValue();
+      };
+    }
     const saveEditor = () => {
       const next = String(textarea.value || '');
       overlay.remove();
-      if (next !== text) onSave(next);
+      if (values) {
+        values[active] = next;
+        if (values.some((v,i) => v !== sections[i].value)) onSave(values);
+      } else if (next !== text) onSave(next);
     };
     pmmRuntimeResource(textarea).addEventListener('input', () => {
       const now = Date.now();
@@ -3080,7 +3149,7 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
     try {
       state.busy = true;
       setStatus('读取世界书…');
-      await refreshWorldNames();
+      await refreshWorldNames({ preferChatBook:true });
       await loadWorldSide(state.bottom);
       if (state.topType === 'world') await loadWorldSide(state.top);
       refreshFavoriteIndex();
@@ -3214,6 +3283,8 @@ function pmmRuntimeResource(target) { return globalThis.__PMM_RUNTIME_SCOPE__?.o
   pmmRuntimeResource(DOC).addEventListener('dragend', clearDrag, true);
   pmmRuntimeResource(DOC).addEventListener('pmm-favorites-changed', onFavoritesChanged);
   TOP[API_KEY] = { open, close, cleanup, state, openFavorites, dropFavorites, dirtyDrafts,
+    entryUI: { installStyle, renderEntry, openTextEditor, refreshFavoriteIndex },
+    reloadOpenNativeWorldbook,
     async refreshSnapshotBook(name, data, skipNative = false) {
       if (!state.open) return;
       saveScrolls();

@@ -1,5 +1,13 @@
 # Gecko 版本同步记录
 
+## 3.2.5-card.11
+
+分支 `feature/character-card-compare` 从 Gecko `3.2.4` 接入原版角色卡对比，并同步到原版 `2.98.67-card.11`。[原版同步点](https://github.com/yui-ovo/ST-Preset-Workshop/commit/725f9a68bdc75192a4dbb8ac28fc65a4b4f0ef0c)
+
+- 完整工坊在首次点「角色卡」时加载双卡面板。人设、开场白和绑定世界书共用世界书编辑器，可按条目对比和复制选中的文字。
+- 世界书下方卡片在打开时读取当前角色的绑定。选书器在需要时再查全部角色。
+- `npm run test:character-cards` 检查角色卡读写、比较和保存。运行 `scripts/test-shared-favorites-browser.mjs` 时，分别设置 `PMM_TEST_CHARACTER_CARDS=1` 或 `PMM_TEST_CHAT_WORLDBOOK=1` 可在 Firefox 中复测这两组操作。
+
 ## 3.2.1
 
 原版提交从 2.98.61 的后台扫描优化同步至 2.98.63（fd6bf2e），并补入 2.98.60 的兼容拖拽修复。火狐专用运行容器、帧调度和世界书拖入沿用 Gecko 实现。[完整模式性能回归](performance-regressions.md)覆盖聊天输出和 400 条预设打开时的页面更新。
