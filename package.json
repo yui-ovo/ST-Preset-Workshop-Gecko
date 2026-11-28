@@ -1,6 +1,6 @@
 {
   "name": "st-preset-workshop-gecko",
-  "version": "3.2.5-card.11",
+  "version": "3.2.5-card.12",
   "private": true,
   "type": "module",
   "scripts": {
