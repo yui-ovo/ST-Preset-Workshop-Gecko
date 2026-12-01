@@ -1,6 +1,6 @@
-import { compareCards } from './character-card-core.js?v=3.2.6';
+import { compareCards } from './character-card-core.js?v=3.2.7';
 import { buildHighlightedDiff } from './body-highlight.js';
-import { changeComparedBody, itemsOf, transferItems } from './character-card-draft.js?v=3.2.6';
+import { changeComparedBody, itemsOf, transferItems } from './character-card-draft.js?v=3.2.7';
 import { runtimeResource } from './runtime-resources.js';
 
 const categories = [
